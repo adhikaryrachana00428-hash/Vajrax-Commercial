@@ -238,10 +238,6 @@ export default function SlicerPage() {
       const res = await fetch('/api/orders/create', {
         method: 'POST',
         credentials: 'include',
-        headers: {
-          'x-dev-user-id': userId,
-          'x-dev-user-email': userEmail,
-        },
         body: formData,
       });
 

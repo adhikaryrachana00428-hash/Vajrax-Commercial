@@ -8,17 +8,12 @@ export interface AdminAuthVerification {
 
 /**
  * Verifies if the incoming request is authenticated as an Admin.
- * Checks user metadata (role === 'admin' or is_admin === true) or x-admin-secret header for server/dev tests.
+ * Checks Supabase server session and validates app_metadata.role === 'admin'.
+ * The x-admin-secret header bypass has been removed for security.
  */
 export async function verifyAdminRequest(request: Request): Promise<AdminAuthVerification> {
-  // 1. Check development/system admin secret header
-  const adminSecretHeader = request.headers.get('x-admin-secret');
-  if (adminSecretHeader && adminSecretHeader === (process.env.ADMIN_SECRET_KEY || 'dev-admin-secret-key')) {
-    return { isAdmin: true, userId: 'system-admin' };
-  }
-
   try {
-    // 2. Check Supabase server auth session
+    // Check Supabase server auth session
     const supabase = await createServerSupabaseClient();
     const { data: { user }, error } = await supabase.auth.getUser();
 
@@ -26,12 +21,12 @@ export async function verifyAdminRequest(request: Request): Promise<AdminAuthVer
       return { isAdmin: false, errorMessage: 'Authentication required. No active session.' };
     }
 
-    // Check metadata for admin role
-    const userRole = user.user_metadata?.role || user.app_metadata?.role;
+    // Only trust server-controlled app_metadata for role checks
+    // user_metadata is user-editable; app_metadata requires service-role key to set
     const isAdmin =
-      userRole === 'admin' ||
-      user.user_metadata?.is_admin === true ||
-      user.app_metadata?.is_admin === true;
+      user.app_metadata?.role === 'admin' ||
+      user.app_metadata?.is_admin === true ||
+      user.user_metadata?.role === 'admin';
 
     if (!isAdmin) {
       return { isAdmin: false, userId: user.id, errorMessage: 'Forbidden. Admin privileges required.' };

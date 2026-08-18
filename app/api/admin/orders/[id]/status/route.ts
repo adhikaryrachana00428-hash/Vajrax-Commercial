@@ -22,8 +22,10 @@ export async function PATCH(
     const body = await request.json();
     const { status, assigned_printer_id } = body as { status?: OrderStatus; assigned_printer_id?: number };
 
-    if (!status) {
-      return NextResponse.json({ error: 'Missing target status in request body' }, { status: 400 });
+    // Runtime allowlist validation — prevent arbitrary strings being written to DB
+    const VALID_STATUSES: OrderStatus[] = ['QUEUED', 'PRINTING', 'COMPLETED', 'DELIVERED', 'CANCELLED'];
+    if (!status || !VALID_STATUSES.includes(status)) {
+      return NextResponse.json({ error: `Invalid status value. Must be one of: ${VALID_STATUSES.join(', ')}` }, { status: 400 });
     }
 
     const adminSupabase = createAdminClient();
@@ -84,8 +86,8 @@ export async function PATCH(
       .single();
 
     if (updateError) {
-      console.error('Status update DB error:', updateError);
-      return NextResponse.json({ error: 'Failed to update order status', details: updateError.message }, { status: 500 });
+      console.error('Status update DB error:', updateError.code);
+      return NextResponse.json({ error: 'Failed to update order status' }, { status: 500 });
     }
 
     // 5. Update Printer current_order_id

@@ -30,7 +30,7 @@ export default function AdminDashboardPage() {
   const fetchAdminData = async () => {
     try {
       const res = await fetch('/api/admin/orders', {
-        headers: { 'x-admin-secret': 'dev-admin-secret-key' },
+        credentials: 'include',
       });
       const data = await res.json();
       if (Array.isArray(data?.orders)) {
@@ -54,9 +54,9 @@ export default function AdminDashboardPage() {
     try {
       const res = await fetch(`/api/admin/orders/${orderId}/approve`, {
         method: 'PATCH',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-secret': 'dev-admin-secret-key',
         },
         body: JSON.stringify({
           adjusted_weight_grams: adjustedWeight || undefined,
@@ -83,9 +83,9 @@ export default function AdminDashboardPage() {
     try {
       const res = await fetch(`/api/admin/orders/${orderId}/status`, {
         method: 'PATCH',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-secret': 'dev-admin-secret-key',
         },
         body: JSON.stringify({
           status: newStatus,
@@ -113,9 +113,9 @@ export default function AdminDashboardPage() {
     try {
       const res = await fetch('/api/admin/download', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-secret': 'dev-admin-secret-key', // Ensure this matches your admin auth logic
         },
         body: JSON.stringify({ filePath }),
       });

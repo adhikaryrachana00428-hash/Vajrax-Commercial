@@ -1,9 +1,18 @@
 import { NextResponse } from 'next/server';
 import Razorpay from 'razorpay';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createServerSupabaseClient } from '@/lib/supabase/server';
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
+    // Require authenticated session — verify the user owns this order
+    const supabase = await createServerSupabaseClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user?.id) {
+      return NextResponse.json({ error: 'Unauthorized. Please sign in.' }, { status: 401 });
+    }
+
     const orderId = params.id;
     if (!orderId) {
       return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
@@ -11,10 +20,10 @@ export async function POST(request: Request, { params }: { params: { id: string 
 
     const adminSupabase = createAdminClient();
 
-    // 1. Fetch the order
+    // 1. Fetch the order and verify ownership
     const { data: order, error: fetchError } = await adminSupabase
       .from('orders')
-      .select('id, total_price, payment_order_id, status')
+      .select('id, total_price, payment_order_id, status, user_id')
       .eq('id', orderId)
       .single();
 
@@ -22,18 +31,23 @@ export async function POST(request: Request, { params }: { params: { id: string 
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
+    // Ownership check — user must own this order
+    if (order.user_id !== user.id) {
+      return NextResponse.json({ error: 'Forbidden. This order does not belong to you.' }, { status: 403 });
+    }
+
     // If it already has a payment_order_id, just return it
     if (order.payment_order_id) {
-      return NextResponse.json({ 
-        success: true, 
+      return NextResponse.json({
+        success: true,
         payment_order_id: order.payment_order_id,
-        razorpay_key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID || ''
+        razorpay_key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '',
       });
     }
 
     // 2. Generate Razorpay Order
     if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
-      return NextResponse.json({ error: 'Razorpay keys not configured' }, { status: 500 });
+      return NextResponse.json({ error: 'Payment system not configured' }, { status: 500 });
     }
 
     const razorpay = new Razorpay({
@@ -61,18 +75,16 @@ export async function POST(request: Request, { params }: { params: { id: string 
       .eq('id', order.id);
 
     if (updateError) {
-      console.error("Failed to update order with payment_order_id:", updateError);
-      return NextResponse.json({ error: 'Failed to save payment ID to database' }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to save payment ID' }, { status: 500 });
     }
 
     return NextResponse.json({
       success: true,
       payment_order_id: razorpayOrderId,
-      razorpay_key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID || ''
+      razorpay_key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '',
     });
 
-  } catch (err: any) {
-    console.error("Generate Payment Error:", err);
+  } catch {
     return NextResponse.json({ error: 'Failed to generate payment order' }, { status: 500 });
   }
 }

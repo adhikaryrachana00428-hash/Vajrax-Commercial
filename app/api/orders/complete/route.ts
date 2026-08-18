@@ -1,7 +1,14 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { verifyAdminRequest } from '@/lib/admin-auth';
 
 export async function POST(request: Request) {
+  // Require admin authentication — this endpoint deletes files and marks orders COMPLETED
+  const auth = await verifyAdminRequest(request);
+  if (!auth.isAdmin) {
+    return NextResponse.json({ error: auth.errorMessage || 'Unauthorized' }, { status: 403 });
+  }
+
   try {
     const body = await request.json();
     const { orderId } = body;
@@ -24,7 +31,7 @@ export async function POST(request: Request) {
 
     if (fetchError || !order) {
       return NextResponse.json(
-        { error: 'Order not found', details: fetchError?.message },
+        { error: 'Order not found' },
         { status: 404 }
       );
     }
@@ -38,8 +45,7 @@ export async function POST(request: Request) {
         .remove([currentFilePath]);
 
       if (deleteStorageError) {
-        console.error('Failed to delete STL file from storage:', deleteStorageError);
-        // Continue to update DB status even if storage removal had a soft warning
+        console.error('Failed to delete STL file from storage:', deleteStorageError.message);
       }
     }
 
@@ -56,7 +62,7 @@ export async function POST(request: Request) {
 
     if (updateError) {
       return NextResponse.json(
-        { error: 'Failed to update order status', details: updateError.message },
+        { error: 'Failed to update order status' },
         { status: 500 }
       );
     }
@@ -66,8 +72,7 @@ export async function POST(request: Request) {
       message: 'Order transitioned to COMPLETED and STL file deleted for privacy.',
       order: updatedOrder,
     });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown server error';
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

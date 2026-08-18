@@ -69,11 +69,10 @@ async function getOrCreateAuthUserId(
 
 export async function POST(request: Request) {
   try {
-    // 1. Authenticate user session from live Supabase Auth, session cookie, or headers
+    // 1. Authenticate user — ONLY via live Supabase Auth session
     let rawUserId: string | null = null;
     let userEmail: string | null = null;
 
-    // 1a. Check live Supabase Auth session
     try {
       const supabase = await createServerSupabaseClient();
       const { data: { user } } = await supabase.auth.getUser();
@@ -83,32 +82,7 @@ export async function POST(request: Request) {
       }
     } catch {}
 
-    // 1b. Check vajrax-mock-user session cookie
-    if (!userEmail) {
-      const cookieHeader = request.headers.get('cookie') || '';
-      const match = cookieHeader.match(/vajrax-mock-user=([^;]+)/);
-      if (match) {
-        try {
-          const mockUser = JSON.parse(decodeURIComponent(match[1]));
-          if (mockUser?.email) {
-            userEmail = mockUser.email;
-            rawUserId = mockUser.id || null;
-          }
-        } catch {}
-      }
-    }
-
-    // 1c. Check x-dev-user headers
-    if (!userEmail) {
-      const devUserId = request.headers.get('x-dev-user-id');
-      const devUserEmail = request.headers.get('x-dev-user-email');
-      if (devUserEmail || devUserId) {
-        userEmail = devUserEmail || null;
-        rawUserId = devUserId || null;
-      }
-    }
-
-    if (!userEmail) {
+    if (!userEmail || !rawUserId) {
       return NextResponse.json(
         { error: 'Unauthorized. Please sign in to place an order.' },
         { status: 401 }
@@ -116,7 +90,7 @@ export async function POST(request: Request) {
     }
 
     const adminSupabase = createAdminClient();
-    const userId = await getOrCreateAuthUserId(adminSupabase, userEmail, rawUserId);
+    const userId = rawUserId;
 
     // 2. Parse multipart form data
     const formData = await request.formData();
@@ -242,15 +216,10 @@ export async function POST(request: Request) {
       .single();
 
     if (dbError) {
-      console.error("Supabase Insert Error:", dbError);
+      console.error('Supabase Insert Error:', dbError.code);
       await adminSupabase.storage.from('stl-uploads').remove([stlStoragePath]);
       return NextResponse.json(
-        {
-          error: dbError.message || 'Failed to save order in database',
-          details: dbError.details || dbError.message,
-          code: dbError.code,
-          hint: dbError.hint,
-        },
+        { error: 'Failed to save order. Please try again.' },
         { status: 500 }
       );
     }
@@ -297,7 +266,7 @@ export async function POST(request: Request) {
       message: 'Order created successfully. Awaiting payment.',
       order: createdOrder,
       razorpay_order_id: razorpayOrderId,
-      razorpay_key_id: process.env.RAZORPAY_KEY_ID || '',
+      razorpay_key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '',
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown server error during order creation';

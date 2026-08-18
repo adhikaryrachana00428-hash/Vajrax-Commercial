@@ -7,6 +7,19 @@ const MAX_FILE_SIZE_BYTES = 200 * 1024 * 1024; // 200 MB Hard Limit
 
 export async function POST(request: Request) {
   try {
+    // Require authenticated session before running expensive slicer computation
+    let userEmail: string | undefined;
+    try {
+      const supabase = await createServerSupabaseClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user?.id) {
+        return NextResponse.json({ error: 'Unauthorized. Please sign in to use the slicer.' }, { status: 401 });
+      }
+      userEmail = user.email;
+    } catch {
+      return NextResponse.json({ error: 'Authentication error. Please sign in.' }, { status: 401 });
+    }
+
     const contentLength = request.headers.get('content-length');
     if (contentLength && parseInt(contentLength, 10) > MAX_FILE_SIZE_BYTES) {
       return NextResponse.json(
@@ -19,7 +32,6 @@ export async function POST(request: Request) {
     const file = formData.get('stl_file') as File | null;
     const qualityPreset = (formData.get('quality_preset') as string || 'NORMAL').toUpperCase() as 'NORMAL' | 'PRECISION';
     const infillPresetRaw = (formData.get('infill_preset') as string || 'STANDARD_25').toUpperCase();
-    const providedUserEmail = formData.get('user_email') as string | null;
 
     if (!file) {
       return NextResponse.json(
@@ -34,17 +46,6 @@ export async function POST(request: Request) {
         { status: 413 }
       );
     }
-
-    // Fetch authenticated user email
-    let userEmail: string | undefined = providedUserEmail || undefined;
-
-    try {
-      const supabase = await createServerSupabaseClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user?.email) {
-        userEmail = user.email;
-      }
-    } catch {}
 
     // Map infill preset to density percentage
     let infillDensityPercent = 25;

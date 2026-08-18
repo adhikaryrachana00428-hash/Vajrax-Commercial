@@ -17,6 +17,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid or deleted file path' }, { status: 400 });
     }
 
+    // Path traversal guard — only allow valid UUID-based STL paths like: userId/orderId.stl
+    const SAFE_PATH_REGEX = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\.stl$/i;
+    if (!SAFE_PATH_REGEX.test(filePath)) {
+      return NextResponse.json({ error: 'Invalid file path format.' }, { status: 400 });
+    }
+
     const adminSupabase = createAdminClient();
 
     // 2. Generate Signed URL using the Service Role Key (bypasses RLS)

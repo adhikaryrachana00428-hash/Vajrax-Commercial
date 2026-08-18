@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { calculateQueueWaitTime } from '@/lib/queue-calculator';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { Printer, Order } from '@/lib/supabase/types';
 
 const DEFAULT_PRINTERS: Printer[] = [
@@ -20,34 +21,11 @@ export async function GET(request: Request) {
     const { data: dbPrinters } = await adminSupabase.from('printers').select('*');
     const printers: Printer[] = dbPrinters && dbPrinters.length > 0 ? dbPrinters : DEFAULT_PRINTERS;
 
-    // 2. Auto-complete PRINTING orders whose duration has elapsed
-    const { data: printingOrders } = await adminSupabase
-      .from('orders')
-      .select('*')
-      .eq('status', 'PRINTING');
+    // NOTE: Auto-completion of PRINTING orders has been removed from this public endpoint.
+    // Orders are now only completed by an admin manually clicking "Mark COMPLETED"
+    // in the admin dashboard (/api/orders/complete), which requires admin authentication.
 
-    if (printingOrders && printingOrders.length > 0) {
-      const now = Date.now();
-      for (const pOrder of printingOrders) {
-        const durationMs = (pOrder.estimated_print_time_seconds || 3600) * 1000;
-        const startTime = pOrder.updated_at ? new Date(pOrder.updated_at).getTime() : new Date(pOrder.created_at).getTime();
-        if (now >= startTime + durationMs) {
-          await adminSupabase
-            .from('orders')
-            .update({ status: 'COMPLETED', stl_file_path: '[DELETED_FOR_PRIVACY]' })
-            .eq('id', pOrder.id);
-
-          if (pOrder.assigned_printer_id) {
-            await adminSupabase
-              .from('printers')
-              .update({ current_order_id: null })
-              .eq('id', pOrder.assigned_printer_id);
-          }
-        }
-      }
-    }
-
-    // 3. Fetch all active orders ('PRINTING' and 'QUEUED')
+    // 2. Fetch all active orders ('PRINTING' and 'QUEUED')
     const { data: activeOrdersRaw } = await adminSupabase
       .from('orders')
       .select('*')
@@ -70,24 +48,39 @@ export async function GET(request: Request) {
       color: o.color,
     }));
 
-    // 4. USER SPECIFIC ORDER TRACKING MODE
+    // 4. USER SPECIFIC ORDER TRACKING MODE — requires authenticated session and ownership
     if (targetOrderId) {
-      // Fetch target order details
+      // Verify user session and order ownership
+      let authenticatedUserId: string | null = null;
+      try {
+        const supabase = await createServerSupabaseClient();
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user?.id) {
+          authenticatedUserId = user.id;
+        }
+      } catch {}
+
+      if (!authenticatedUserId) {
+        return NextResponse.json({ error: 'Authentication required to track orders.' }, { status: 401 });
+      }
+
+      // Fetch target order details — only if authenticated user owns it
       const { data: targetOrder, error: orderFetchError } = await adminSupabase
         .from('orders')
-        .select('id, status, delivery_type, assigned_printer_id, estimated_print_time_seconds, created_at, calculated_weight_grams, total_price, stl_file_name, quality_preset, color, payment_order_id')
+        .select('id, status, delivery_type, assigned_printer_id, estimated_print_time_seconds, created_at, calculated_weight_grams, total_price, stl_file_name, quality_preset, color, payment_order_id, user_id')
         .eq('id', targetOrderId)
         .single();
 
       if (orderFetchError || !targetOrder) {
-        console.error("Order fetch error in tracker:", orderFetchError);
         return NextResponse.json(
-          { 
-            error: `Order with ID "${targetOrderId}" not found.`,
-            details: orderFetchError?.message || 'No target order returned'
-          },
+          { error: `Order with ID "${targetOrderId}" not found.` },
           { status: 404 }
         );
+      }
+
+      // Ownership check — user can only track their own orders
+      if (targetOrder.user_id !== authenticatedUserId) {
+        return NextResponse.json({ error: 'Forbidden. This order does not belong to you.' }, { status: 403 });
       }
 
       const effectiveStatus = (targetOrder.delivery_type === 'DELIVERED' || targetOrder.status === 'DELIVERED') ? 'DELIVERED' : targetOrder.status;
@@ -122,7 +115,6 @@ export async function GET(request: Request) {
 
       if (targetOrder.status === 'PRINTING') {
         const now = new Date();
-        // Calculate exact seconds elapsed since order creation
         const elapsedSecs = Math.floor((now.getTime() - new Date(targetOrder.created_at).getTime()) / 1000);
         estimatedStartTime = new Date(targetOrder.created_at);
         estimatedCompletionTime = new Date(estimatedStartTime.getTime() + (targetOrder.estimated_print_time_seconds || 3600) * 1000);
@@ -131,6 +123,9 @@ export async function GET(request: Request) {
         estimatedStartTime = targetJobCalculation.estimatedStartTime;
         estimatedCompletionTime = new Date(estimatedStartTime.getTime() + (targetOrder.estimated_print_time_seconds || 3600) * 1000);
       }
+
+      // Strip user_id from response before sending
+      const { user_id: _uid, ...safeTargetOrder } = targetOrder;
 
       return NextResponse.json({
         success: true,
@@ -145,7 +140,7 @@ export async function GET(request: Request) {
         estimated_completion_time: estimatedCompletionTime.toISOString(),
         wait_time_seconds: waitTimeSeconds,
         formatted_wait_time: targetOrder.status === 'PRINTING' ? '0 hrs 0 mins' : targetJobCalculation.formattedWaitTime,
-        target_order: targetOrder,
+        target_order: { ...safeTargetOrder, status: effectiveStatus },
         anonymized_active_queue: anonymizedQueueList,
       });
     }

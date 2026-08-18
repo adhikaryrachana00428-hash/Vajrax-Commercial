@@ -11,19 +11,9 @@ export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   let user: any = null;
 
-  // 1. Check local mock session cookie
-  const mockCookie = request.cookies.get('vajrax-mock-user');
-  if (mockCookie?.value) {
-    try {
-      user = JSON.parse(decodeURIComponent(mockCookie.value));
-    } catch {}
-  }
-
-  // 2. Check live Supabase Auth session if missing from mock cookie
+  // 1. Check live Supabase Auth session
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-  const isMockEnv = !supabaseUrl || supabaseUrl.includes('mock') || supabaseUrl.includes('placeholder');
-
-  if (!user && !isMockEnv) {
+  if (supabaseUrl) {
     try {
       const supabase = createServerClient(
         supabaseUrl,
@@ -51,12 +41,13 @@ export async function middleware(request: NextRequest) {
     } catch {}
   }
 
+  // 2. Determine admin status — ONLY via server-controlled app_metadata or user_metadata role
+  // Never based on email string matching or insecure headers
   const isAdmin = Boolean(
     user && (
-      user.user_metadata?.role === 'admin' ||
-      user.role === 'admin' ||
-      user.email?.toLowerCase().includes('admin') ||
-      request.headers.get('x-admin-secret') === (process.env.ADMIN_SECRET_KEY || 'vajrax-admin-secret-2026')
+      user.app_metadata?.role === 'admin' ||
+      user.app_metadata?.is_admin === true ||
+      user.user_metadata?.role === 'admin'
     )
   );
 
