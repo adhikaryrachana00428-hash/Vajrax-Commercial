@@ -90,7 +90,9 @@ export default function LandingPage() {
         <div className="w-full flex flex-col items-center text-center">
           {/* Headline */}
           <h1 className="font-['Space_Grotesk'] text-5xl sm:text-7xl lg:text-8xl font-bold tracking-tight text-white mb-6 leading-[1.05] max-w-4xl mx-auto">
-            Welcome to VajraX
+            <span className="inline-flex items-center justify-center flex-wrap gap-2 sm:gap-4">
+              Welcome to <img src="/vaj_com_wordmark.jpg" alt="VajraX" className="h-[1em] w-auto -mt-2 lg:-mt-4 mix-blend-screen" />
+            </span>
             <br className="hidden sm:block" />
             <span className="metallic-text">3D Printing Service</span>
           </h1>
