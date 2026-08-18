@@ -1,0 +1,78 @@
+import { NextResponse } from 'next/server';
+import Razorpay from 'razorpay';
+import { createAdminClient } from '@/lib/supabase/admin';
+
+export async function POST(request: Request, { params }: { params: { id: string } }) {
+  try {
+    const orderId = params.id;
+    if (!orderId) {
+      return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
+    }
+
+    const adminSupabase = createAdminClient();
+
+    // 1. Fetch the order
+    const { data: order, error: fetchError } = await adminSupabase
+      .from('orders')
+      .select('id, total_price, payment_order_id, status')
+      .eq('id', orderId)
+      .single();
+
+    if (fetchError || !order) {
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+
+    // If it already has a payment_order_id, just return it
+    if (order.payment_order_id) {
+      return NextResponse.json({ 
+        success: true, 
+        payment_order_id: order.payment_order_id,
+        razorpay_key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID || ''
+      });
+    }
+
+    // 2. Generate Razorpay Order
+    if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+      return NextResponse.json({ error: 'Razorpay keys not configured' }, { status: 500 });
+    }
+
+    const razorpay = new Razorpay({
+      key_id: process.env.RAZORPAY_KEY_ID,
+      key_secret: process.env.RAZORPAY_KEY_SECRET,
+    });
+
+    const amountInPaise = Math.round(order.total_price * 100);
+    if (amountInPaise <= 0) {
+      return NextResponse.json({ error: 'Order total is zero, payment not required.' }, { status: 400 });
+    }
+
+    const rzpOrder = await razorpay.orders.create({
+      amount: amountInPaise,
+      currency: 'INR',
+      receipt: order.id,
+    });
+
+    const razorpayOrderId = rzpOrder.id;
+
+    // 3. Save it to DB
+    const { error: updateError } = await adminSupabase
+      .from('orders')
+      .update({ payment_order_id: razorpayOrderId })
+      .eq('id', order.id);
+
+    if (updateError) {
+      console.error("Failed to update order with payment_order_id:", updateError);
+      return NextResponse.json({ error: 'Failed to save payment ID to database' }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      payment_order_id: razorpayOrderId,
+      razorpay_key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID || ''
+    });
+
+  } catch (err: any) {
+    console.error("Generate Payment Error:", err);
+    return NextResponse.json({ error: 'Failed to generate payment order' }, { status: 500 });
+  }
+}

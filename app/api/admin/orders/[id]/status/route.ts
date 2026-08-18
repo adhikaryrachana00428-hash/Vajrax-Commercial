@@ -1,0 +1,120 @@
+import { NextResponse } from 'next/server';
+import { verifyAdminRequest } from '@/lib/admin-auth';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { OrderStatus } from '@/lib/supabase/types';
+
+export async function PATCH(
+  request: Request,
+  { params }: { params: { id: string } }
+) {
+  try {
+    // 1. Verify admin authorization
+    const auth = await verifyAdminRequest(request);
+    if (!auth.isAdmin) {
+      return NextResponse.json({ error: auth.errorMessage || 'Unauthorized admin access' }, { status: 403 });
+    }
+
+    const orderId = params.id;
+    if (!orderId) {
+      return NextResponse.json({ error: 'Missing order ID parameter' }, { status: 400 });
+    }
+
+    const body = await request.json();
+    const { status, assigned_printer_id } = body as { status?: OrderStatus; assigned_printer_id?: number };
+
+    if (!status) {
+      return NextResponse.json({ error: 'Missing target status in request body' }, { status: 400 });
+    }
+
+    const adminSupabase = createAdminClient();
+
+    // 2. Fetch target order
+    const { data: existingOrder, error: fetchError } = await adminSupabase
+      .from('orders')
+      .select('*')
+      .eq('id', orderId)
+      .single();
+
+    if (fetchError || !existingOrder) {
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+
+    let stlFilePath = existingOrder.stl_file_path;
+
+    // 3. Post-Print Cleanup when transitioning to COMPLETED or DELIVERED
+    if (status === 'COMPLETED' || status === 'DELIVERED') {
+      if (stlFilePath && stlFilePath !== '[DELETED_FOR_PRIVACY]') {
+        const { error: deleteError } = await adminSupabase.storage
+          .from('stl-uploads')
+          .remove([stlFilePath]);
+
+        if (deleteError) {
+          console.error(`Failed to delete STL storage file for order ${orderId}:`, deleteError.message);
+        }
+        stlFilePath = '[DELETED_FOR_PRIVACY]';
+      }
+    }
+
+    // 4. Build update payload
+    // IMPORTANT: The DB uses an enum (order_status_enum) that may NOT include 'DELIVERED'.
+    // Strategy: when status === 'DELIVERED', we store status = 'COMPLETED' and mark
+    // delivery_type = 'DELIVERED' as a permanent flag. All APIs then surface this as DELIVERED.
+    const isDeliveredTransition = status === 'DELIVERED';
+    const dbStatus = isDeliveredTransition ? 'COMPLETED' : status;
+
+    const updatePayload: Record<string, any> = {
+      status: dbStatus,
+      stl_file_path: stlFilePath,
+    };
+
+    // Mark delivery_type = 'DELIVERED' as a persistent flag
+    if (isDeliveredTransition) {
+      updatePayload.delivery_type = 'DELIVERED';
+    }
+
+    if (assigned_printer_id !== undefined) {
+      updatePayload.assigned_printer_id = assigned_printer_id;
+    }
+
+    const { data: updatedOrder, error: updateError } = await adminSupabase
+      .from('orders')
+      .update(updatePayload)
+      .eq('id', orderId)
+      .select()
+      .single();
+
+    if (updateError) {
+      console.error('Status update DB error:', updateError);
+      return NextResponse.json({ error: 'Failed to update order status', details: updateError.message }, { status: 500 });
+    }
+
+    // 5. Update Printer current_order_id
+    if (assigned_printer_id) {
+      if (status === 'PRINTING') {
+        await adminSupabase
+          .from('printers')
+          .update({ current_order_id: orderId })
+          .eq('id', assigned_printer_id);
+      } else if (status === 'COMPLETED' || status === 'DELIVERED' || status === 'CANCELLED') {
+        await adminSupabase
+          .from('printers')
+          .update({ current_order_id: null })
+          .eq('id', assigned_printer_id);
+      }
+    }
+
+    // Return the order with the effective status (DELIVERED for the frontend)
+    const responseOrder = updatedOrder
+      ? { ...updatedOrder, status: isDeliveredTransition ? 'DELIVERED' : updatedOrder.status }
+      : null;
+
+    return NextResponse.json({
+      success: true,
+      message: `Order ${isDeliveredTransition ? 'marked as DELIVERED' : `status updated to ${status}`}.`,
+      order: responseOrder,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Unknown error during status update';
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
