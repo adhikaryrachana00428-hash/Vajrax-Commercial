@@ -1,15 +1,16 @@
 'use client';
 
 import Link from 'next/link';
+import Footer from '@/components/Footer';
 
 export default function LandingPage() {
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#000000] text-white selection:bg-white/20 selection:text-white flex flex-col justify-center items-center">
+    <div className="relative min-h-screen w-screen bg-[#000000] text-white selection:bg-white/20 selection:text-white flex flex-col">
       {/* Abstract Grid Background */}
-      <div className="absolute inset-0 bg-grid-pattern pointer-events-none z-0"></div>
+      <div className="absolute inset-0 bg-grid-pattern pointer-events-none z-0" />
 
       {/* Faint Radial Gradient Glow (Center) */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-gradient-to-r from-cyan-500/10 to-purple-500/10 rounded-full blur-3xl pointer-events-none z-0 opacity-20"></div>
+      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-gradient-to-r from-cyan-500/10 to-purple-500/10 rounded-full blur-3xl pointer-events-none z-0 opacity-20" />
 
       {/* Top Header Navigation: 3 Minimal Icons aligned to Top Right */}
       <nav className="fixed top-0 right-0 w-full z-50 flex justify-end items-center px-4 sm:px-6 h-16 bg-transparent pointer-events-auto">
@@ -85,8 +86,8 @@ export default function LandingPage() {
         </div>
       </nav>
 
-      {/* Main Hero Section (Centered) */}
-      <main className="h-full flex flex-col items-center justify-center relative z-10 px-4 md:px-16 w-full max-w-5xl mx-auto text-center">
+      {/* Main Hero Section (Centered) — flex-1 fills available height */}
+      <main className="flex-1 flex flex-col items-center justify-center relative z-10 px-4 md:px-16 w-full max-w-5xl mx-auto text-center">
         <div className="w-full flex flex-col items-center text-center">
           {/* Headline */}
           <h1 className="font-['Space_Grotesk'] text-5xl sm:text-7xl lg:text-8xl font-bold tracking-tight text-white mb-6 leading-[1.05] max-w-4xl mx-auto">
@@ -135,6 +136,8 @@ export default function LandingPage() {
           </div>
         </div>
       </main>
+
+      <Footer />
     </div>
   );
 }
