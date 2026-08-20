@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import Footer from '@/components/Footer';
 
 export default function LandingPage() {
   return (
@@ -136,8 +135,6 @@ export default function LandingPage() {
           </div>
         </div>
       </main>
-
-      <Footer />
     </div>
   );
 }

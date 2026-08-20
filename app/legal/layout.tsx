@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import Footer from '@/components/Footer';
 
 export default function LegalLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -30,8 +29,6 @@ export default function LegalLayout({ children }: { children: React.ReactNode })
       <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-6 py-14">
         {children}
       </main>
-
-      <Footer />
     </div>
   );
 }

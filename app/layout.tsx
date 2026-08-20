@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Navbar from '@/components/Navbar';
+import Footer from '@/components/Footer';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -25,9 +26,7 @@ export default function RootLayout({
         <div className="flex-1 flex flex-col">
           {children}
         </div>
-        <footer className="border-t border-zinc-900 py-6 text-center text-xs text-zinc-600 bg-[#000000]">
-          <p>© 2026 VajraX Robotics Lab. All 3D STL files are automatically deleted after printing for privacy.</p>
-        </footer>
+        <Footer />
       </body>
     </html>
   );
